@@ -1,0 +1,7 @@
+# dsh-tencent-buddy-fix — one Host plugin row; the plugin itself joins the
+# `llm/stream` waterfall for the two Tencent providers (see index.js).
+- insert:
+    - id: tencent-buddy-fix
+      name: dsh-tencent-buddy-fix
+      config:
+        enabled: true

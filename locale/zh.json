@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "腾讯渠道提示词修复",
+    "description": "把 harness 系统提示改放到首条用户消息里，避免 buddy / workbuddy 请求被腾讯网关的渠道校验拒绝（HTTP 400 / code 11128「请求被拦截」）。"
+  }
+}
