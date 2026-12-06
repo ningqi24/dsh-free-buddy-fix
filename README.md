@@ -1,109 +1,109 @@
-# dsh-tencent-buddy-fix
+# dsh-free-buddy-fix
 
-> Fix the Tencent **buddy / workbuddy** channels in DSH returning
-> `400 code 11128 Illegal API invocation from an unapproved channel`
-> (rendered as `buddy: 请求被拦截，请重新发送 ...`).
+> 让 DeepSeek Harness 里 **buddy（CodeBuddy 国内版）** 与 **workbuddy（WorkBuddy 国际版）**
+> 两个免费渠道不再被腾讯网关以 `400 / code 11128` 拦截。
 >
-> A Cordis Host plugin that joins the `llm/stream` waterfall and moves the
-> harness system prompt into the first user message for those two providers —
-> no patch to `dsh-our-free-model`, survives its upgrades.
+> A DSH Host plugin that fixes both Tencent gateway rejections: the domestic
+> `buddy` prompt fingerprint and the international `workbuddy` channel-identity
+> check. No patch to `dsh-our-free-model`, so upgrading it cannot undo the fix.
 
-修复用 `dsh-our-free-model` 的 **buddy**（CodeBuddy 国内版，`copilot.tencent.com`）或
-**workbuddy**（`www.workbuddy.ai`）模型时，整轮直接失败的问题：
+两个问题、一套插件：
 
-```
-本轮运行失败 buddy: 请求被拦截，请重新发送 Illegal API invocation from an unapproved channel
-```
+| 渠道 | 端点 | 报错 | 真正原因 | 修法 |
+| --- | --- | --- | --- | --- |
+| `buddy` 国内版 | `copilot.tencent.com` | `Illegal API invocation from an unapproved channel` | system / assistant 里的 DSH 提示词指纹 | `llm/stream` 改写 |
+| `workbuddy` 国际版 | `www.workbuddy.ai` | `request illegal` | 缺渠道身份五件套请求头，或首条不是 system | fetch 层补头 + 补 system |
 
-## 原因（实测结论）
+> 常见误区：国内版的「把 `@` 改成 `(at)`」或「搬 system 提示词」对国际版**无效**；
+> 国际版连不含任何 DSH 文本的最简请求都会拦，它查的是请求身份，不是文本。
 
-腾讯网关对请求体做**渠道指纹校验**，不是 User-Agent 校验：
+## 根因（本机实测）
 
-- **system 消息**里出现 DSH 官方系统提示的长句子（身份句、`Tokens prefixed with @ ...`
-  那段、`The runtime context names the DeepSeek Harness implementation checkout.` 等），
-  就返回 `HTTP 400 {"code":11128,"msg":"Illegal API invocation from an unapproved channel"}`。
-- **assistant 历史消息**也在校验范围内：模型在历史里复述过系统提示的句子，同样会被拦。
-- **user 消息不校验**。把同一段系统提示放进 user 消息，网关返回 200 并正常出字。
+### 国内版 `buddy`
+腾讯网关对请求体做**提示词指纹校验**：system 消息里出现 DSH 官方提示的长句
+（身份句、`Tokens prefixed with @ ...` 段等），或 assistant 历史复述过这些句子，
+就返回 `11128 Illegal API invocation from an unapproved channel`。user 消息不校验。
 
-对照实验（真实凭据、逐句二分）里：整段 system → 400；换成中性 system → 200；
-把 system 原文挪进 `<instructions>` user 消息、system 只留 `You are a helpful assistant.`
-→ 200，并且带 59 个工具定义、多轮历史时依然 200。
+### 国际版 `workbuddy`
+网关要求每轮请求都带官方客户端的渠道身份头：
+
+- `X-Trace-ID`（32 位裸 hex）
+- `X-Request-ID`、`X-Conversation-ID`、`X-Conversation-Request-ID`、
+  `X-Conversation-Message-ID`（UUID v4）
+
+并且**首条消息必须是 system**。缺任一条件都返回 `11128 request illegal`
+（缺 system 时 msg 是 `first message is not system prompt`）。
+与提示词内容无关——同一账号、同一 token，加齐这两样后原始 prompt 也能 200。
 
 ## 做法
 
-插件只监听 Cordis 公开的 `llm/stream` 瀑布（`@deepseek-ai/dsh-llm` 的中间件点），
-仅对 `buddy` / `workbuddy` 生效：
+### 1. `buddy`：`llm/stream` 改写
+- 把原始系统提示（含历史里的 system/developer 消息）搬进首条 user 消息的
+  `<instructions>` 里；
+- system 换成一句中性提示；
+- 清洗 assistant 历史里的已知指纹句。
 
-1. 把原始 `options.system` 原样搬进第一条 user 消息，包在
-   `<instructions>…</instructions>` 里，并加一句「按这些指令回复」；
-2. 把 `options.system` 换成一句中性 system（WorkBuddy 网关要求首条必须是 system）；
-3. 清洗 assistant 历史里已知的三段指纹句子（等价改写，不丢语义）；
-4. 对已改写过的请求直接放行，不会二次注入。
+agent loop 的请求是深冻结的，所以插件**新建请求对象再经 `llm.stream` 重分发**，
+带进程内标记防止递归。
 
-**为什么是「重建请求再分发」而不是原地改 `options`**：agent loop 组装出来的请求在到达
-`llm/stream` 时是**深冻结**的（其内容是会话日志的纯函数），原地写会抛异常。插件因此
-新建一个请求对象，再用 `ctx.llm.stream(...)` 重新走一遍瀑布；新对象带进程内标记，
-所以本监听器不会对它二次改写。
+### 2. `workbuddy`：fetch 层防护
+包装 `globalThis.fetch`，只对 `www.workbuddy.ai`：
+- 注入五件套（已有同名头则保留）；
+- 首条不是 system 时补一条兜底 system；
+- 幂等、fail-open：任何异常都退回原始请求，绝不阻断对话。
 
-## 安装 / 卸载
+放 fetch 层是因为它是宿主进程的最后一道，任何渠道包发起的请求都会经过，
+且不受 `dsh-our-free-model` 升级影响。
 
-从 GitHub 直接装（推荐；把 `<owner>` 换成仓库所有者）：
+## 安装
 
-```
-dsh plugin --profile web add github:ningqi24/dsh-tencent-buddy-fix
-```
-
-本地目录安装：
-
-```
-plugin_manager install_bundle  target: /root/workspace/dsh-tencent-buddy-fix
+```bash
+dsh plugin --profile web add github:ningqi24/dsh-free-buddy-fix
+# 或锁定版本
+dsh plugin --profile web add github:ningqi24/dsh-free-buddy-fix#v0.3.0
 ```
 
-或：
+本地目录安装（开发用）：
 
 ```
-dsh plugin --profile web add /root/workspace/dsh-tencent-buddy-fix
+plugin_manager install_bundle  target: /root/workspace/dsh-free-buddy-fix
 ```
 
-装完在插件管理里能看到「腾讯渠道提示词修复」，**重载插件或重启引擎后生效**。
-
-卸载：`plugin_manager remove_bundle` / `dsh plugin --profile web remove dsh-tencent-buddy-fix`。
-
-装好后**不需要改 `dsh-our-free-model` 的任何文件**；升级它也不会把修复冲掉。
+装完在插件管理里能看到「免费 buddy 渠道修复」；**改完代码要重载插件或完全重启 DSH**。
 
 ## 配置
 
-| 字段 | 默认值 | 说明 |
+`cordis.patch.yml` 的 row config：
+
+| 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `enabled` | `true` | 关掉后请求原样放行 |
-| `providers` | `["buddy","workbuddy"]` | 生效的 provider id |
-| `safeSystem` | `"You are a helpful assistant."` | 替换后的 system 内容 |
-| `scrubAssistant` | `true` | 是否清洗 assistant 历史里的指纹句子 |
+| `enabled` | `true` | 总开关 |
+| `providers` | `["buddy"]` | 走提示词改写的 provider；国际版不需要改写，故默认不含 `workbuddy` |
+| `safeSystem` | `You are a helpful assistant.` | 国内版替换用的中性 system |
+| `scrubAssistant` | `true` | 是否清洗 assistant 历史指纹 |
+| `wbIntl.enabled` | `true` | 国际版 fetch 防护开关 |
+| `wbIntl.gatewayHosts` | `["www.workbuddy.ai"]` | 防护的 host |
+| `wbIntl.fallbackSystem` | `You are WorkBuddy, a helpful AI assistant.` | 首条非 system 时补的内容 |
+| `wbIntl.logPath` | `""` | 空则写 `~/.dsh/logs/dsh-free-buddy-fix-wb-intl.jsonl` |
+| `wbIntl.dryRun` | `false` | 只观察不修改 |
 
-## 开发
+## 开发与验证
 
+```bash
+npm test   # 两套测试：llm/stream 改写 + 国际版 fetch 防护
 ```
-npm test        # 或 node test/index.test.mjs
-```
-
-测试覆盖：冻结请求不被修改、重建、幂等（不递归）、provider 过滤、
-assistant 历史清洗、`this` 瀑布接收者分发。
-
-## 验证
-
-- 单元测试：`npm test`（冻结请求不改、重建、幂等、provider 过滤）。
-- 网关实测：用插件改写的真实请求（59 个工具定义 + 多轮历史 + 真实 system 原文）
-  请求 `copilot.tencent.com/v2/chat/completions`，返回 HTTP 200，模型正常回复。
-
-修改插件代码后，运行中的引擎需要重载才会用新代码：在插件管理里关掉再打开该插件，
-或者重启 App 的引擎。
 
 ## 诊断
 
-插件会在 `/tmp/dsh-tencent-fix.log` 追加一行/次请求的追踪（`apply` / `rebuilt` / `passthrough`），
-用来在 Host 进程外确认中间件是否真的跑了、发给网关的请求形态对不对。可以用 `DSH_TENCENT_FIX_TRACE` 换路径。
+- 国内版改写：`/tmp/dsh-free-buddy-fix.log`（每请求一行，`rebuilt` / `dispatched`）
+- 国际版防护：`~/.dsh/logs/dsh-free-buddy-fix-wb-intl.jsonl`
+  （`identity-added` 表示五件套已注入，`system-added` 表示补了 system）
 
-## 兼容性
+## 兼容性与许可
 
-只依赖 `llm/stream` 事件，不 import 任何 `@deepseek-ai/*` 包，因此不挑 dsh 版本。
-本机实测：DSH `0.2.2-rc.1` + `dsh-our-free-model` `2.1.0`。
+- 只依赖 Cordis 的 `llm/stream` 事件与 `globalThis.fetch`，不 import 任何
+  `@deepseek-ai/*` 包，不挑 dsh 版本；本机在 DSH `0.2.2-rc.1` +
+  `dsh-our-free-model` `2.1.0` 上实测。
+- MIT。国际版 fetch 防护移植自
+  [dsh-wb-intl-guard](https://github.com/Mryuanliu/dsh-wb-intl-guard)（MIT，作者 Mryuanliu），
+  已合并进本插件并做职责分离。

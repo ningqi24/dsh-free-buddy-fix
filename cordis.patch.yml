@@ -1,7 +1,19 @@
-# dsh-tencent-buddy-fix — one Host plugin row; the plugin itself joins the
-# `llm/stream` waterfall for the two Tencent providers (see index.js).
+# dsh-free-buddy-fix — one Host plugin row.
+#
+# Two independent fixes, see index.js and lib/wb-intl-guard.js:
+#   1. llm/stream rewrite for the domestic buddy gateway (prompt fingerprint)
+#   2. fetch-layer guard for www.workbuddy.ai (identity headers + leading system)
 - insert:
-    - id: tencent-buddy-fix
-      name: dsh-tencent-buddy-fix
+    - id: free-buddy-fix
+      name: dsh-free-buddy-fix
       config:
         enabled: true
+        wbIntl:
+          enabled: true
+          gatewayHosts:
+            - www.workbuddy.ai
+          identityHosts:
+            - www.workbuddy.ai
+          fallbackSystem: 'You are WorkBuddy, a helpful AI assistant.'
+          logPath: ''
+          dryRun: false

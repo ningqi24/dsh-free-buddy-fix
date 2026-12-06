@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Tencent channel prompt fix",
-    "description": "Moves the harness system prompt into the first user message for buddy / workbuddy requests, so Tencent's channel check stops rejecting them with HTTP 400 code 11128."
+    "title": "Free buddy channel fix",
+    "description": "Fixes the Tencent buddy and workbuddy free channels in DSH: rewrites the domestic prompt fingerprint and injects the WorkBuddy international channel-identity headers plus a leading system message."
   }
 }

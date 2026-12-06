@@ -1,17 +1,21 @@
 /**
- * Tencent buddy / WorkBuddy channel prompt fix for DeepSeek Harness.
+ * Tencent buddy / WorkBuddy channel fix for DeepSeek Harness.
  *
- * `copilot.tencent.com` (buddy / CodeBuddy 国内版) and `www.workbuddy.ai`
- * (workbuddy 国际版) run a channel check on the request body: a system prompt
- * that carries the stock harness fingerprint — and, as observed, assistant
- * history that repeats it — is answered with
+ * Two independent rejections, one plugin:
  *
- *   HTTP 400 {"code":11128,"msg":"Illegal API invocation from an unapproved channel"}
+ * 1. Domestic `buddy` (`copilot.tencent.com`) — the gateway fingerprints the
+ *    prompt text: a system message carrying the stock harness lines, and
+ *    assistant history repeating them, are answered with
+ *    `HTTP 400 {"code":11128,"msg":"Illegal API invocation from an unapproved channel"}`.
+ *    User messages are not checked (verified live), so this side moves the
+ *    harness system prompt into the first user message wrapped in
+ *    `<instructions>` and sends a short neutral system prompt instead.
  *
- * which the client renders as `buddy: 请求被拦截，请重新发送 ...`. The check does
- * not look at user messages (verified live against the real gateway), so the
- * fix moves the harness system prompt into the first user message, wrapped in
- * `<instructions>`, and sends a short neutral system prompt in its place.
+ * 2. International `workbuddy` (`www.workbuddy.ai`) — the gateway requires the
+ *    channel-identity headers (X-Trace-ID and the conversation/request UUIDs)
+ *    and a leading system message; missing either is `11128 request illegal`.
+ *    Prompt text is irrelevant there, so that side is handled at the fetch
+ *    layer by `lib/wb-intl-guard.js` rather than by rewriting messages.
  *
  * Requests built by the agent loop arrive at `llm/stream` deep-frozen (their
  * content is a pure function of the session log), so this plugin never mutates
@@ -19,17 +23,19 @@
  * back through `llm.stream`. The fresh object carries a process-local marker,
  * so the re-dispatch passes this listener untouched.
  *
- * A one-line-per-request trace is appended to `/tmp/dsh-tencent-fix.log`; it is
+ * A one-line-per-request trace is appended to `/tmp/dsh-free-buddy-fix.log`; it is
  * the only way to confirm, from outside the Host process, that the middleware
- * ran and which request shape went to the vendor.
+ * ran and which request shape went to the vendor. The international fetch guard
+ * writes JSONL to `~/.dsh/logs/dsh-free-buddy-fix-wb-intl.jsonl`.
  *
- * @module dsh-tencent-buddy-fix
+ * @module dsh-free-buddy-fix
  */
 
 import { appendFile } from 'node:fs/promises'
+import { applyWbIntlGuard, guardState, installedGuardFetch } from './lib/wb-intl-guard.js'
 
 /** Cordis plugin name used by Loader diagnostics. */
-export const name = 'tencent-buddy-fix'
+export const name = 'free-buddy-fix'
 
 /** The `llm` service owns the `llm/stream` waterfall this plugin joins. */
 export const inject = ['llm']
@@ -37,21 +43,26 @@ export const inject = ['llm']
 /** The neutral system prompt sent in place of the harness system prompt. */
 const DEFAULT_SAFE_SYSTEM = 'You are a helpful assistant.'
 
-/** Providers whose gateway runs the channel fingerprint check. */
-const DEFAULT_PROVIDERS = ['buddy', 'workbuddy']
+/**
+ * Providers whose gateway checks the *prompt text*. Keep this to the domestic
+ * `buddy` channel only: the international `workbuddy` gateway rejects on
+ * missing identity headers instead (handled by the fetch-layer guard below),
+ * so moving its system prompt is useless and can only cause harm.
+ */
+const DEFAULT_PROVIDERS = ['buddy']
 
 /** Opening line for the moved instructions, so the model treats them as rules. */
 const INSTRUCTIONS_LEAD =
   'The following are your operating instructions for this conversation. Follow them in every reply.'
 
 /** Marks a request this plugin already rebuilt (never visible to providers). */
-const REBUILT = Symbol('dsh-tencent-buddy-fix.rebuilt')
+const REBUILT = Symbol('dsh-free-buddy-fix.rebuilt')
 
 /** Marks the injected instructions message on the rebuilt request. */
-const INSTRUCTIONS = Symbol('dsh-tencent-buddy-fix.instructions')
+const INSTRUCTIONS = Symbol('dsh-free-buddy-fix.instructions')
 
 /** Diagnostic trace path; outside the profile so it survives plugin reloads. */
-const TRACE_FILE = process.env.DSH_TENCENT_FIX_TRACE ?? '/tmp/dsh-tencent-fix.log'
+const TRACE_FILE = process.env.DSH_TENCENT_FIX_TRACE ?? '/tmp/dsh-free-buddy-fix.log'
 
 /**
  * Long harness-prompt fragments that the vendor check knows. Only assistant
@@ -225,9 +236,47 @@ function rebuildRequest(options, config) {
  */
 export function apply(ctx, config) {
   const settings = readConfig(config)
-  trace(`apply v0.2.0 ${settings.providers.join(',')} enabled=${settings.enabled} trace=${TRACE_FILE}`)
+  trace(`apply v0.3.0 ${settings.providers.join(',')} enabled=${settings.enabled} trace=${TRACE_FILE}`)
+
+  // ── WorkBuddy 国际版：fetch 层补渠道身份五件套 + 首条 system ───────────
+  // 独立开关，默认开。它只作用于 www.workbuddy.ai，不影响国内版请求。
+  const intl = config?.wbIntl ?? {}
+  const intlEnabled = settings.enabled && intl.enabled !== false
+  const uninstallIntl = applyWbIntlGuard(ctx, {
+    enabled: intlEnabled,
+    gatewayHosts: intl.gatewayHosts,
+    identityHosts: intl.identityHosts,
+    fallbackSystem: intl.fallbackSystem,
+    logPath: intl.logPath,
+    dryRun: intl.dryRun,
+  })
+  ctx.effect(() => uninstallIntl, 'free-buddy-fix: wb intl fetch guard')
+
+  // 渠道适配器在构造时就把 `fetch` 存进了实例；如果本插件是在适配器已存在
+  // 之后才挂载（插件重载 / HMR），光包 globalThis.fetch 落不到它们身上。
+  // 这里把已注册适配器的 fetchImpl 直接换成防护版，并跟随后续注册再换一次。
+  if (intlEnabled) {
+    const wrapRegisteredAdapters = () => {
+      const guard = installedGuardFetch()
+      const adapters = ctx.llm?.adapters
+      if (guard === void 0 || adapters === void 0 || typeof adapters.values !== 'function') return
+      for (const adapter of adapters.values()) {
+        if (
+          adapter !== null &&
+          typeof adapter === 'object' &&
+          typeof adapter.fetchImpl === 'function' &&
+          adapter.fetchImpl !== guard
+        ) {
+          adapter.fetchImpl = guard
+        }
+      }
+    }
+    wrapRegisteredAdapters()
+    ctx.on('llm/adapters-updated', wrapRegisteredAdapters, { global: true })
+  }
+
   if (!settings.enabled) {
-    ctx.logger?.info?.('tencent-buddy-fix: disabled by config; requests pass through unchanged')
+    ctx.logger?.info?.('free-buddy-fix: disabled by config; requests pass through unchanged')
     return
   }
 
@@ -277,6 +326,6 @@ export function apply(ctx, config) {
   )
 
   ctx.logger?.info?.(
-    `tencent-buddy-fix: active for ${settings.providers.join(', ')} (system prompt → first user message, assistant history scrubbed)`,
+    `free-buddy-fix: active for ${settings.providers.join(', ')} (system prompt → first user message, assistant history scrubbed)`,
   )
 }

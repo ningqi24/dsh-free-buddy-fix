@@ -12,8 +12,12 @@ function freezeDeep(value) {
 function harness(config = {}) {
   const listeners = []
   const dispatched = []
+  const effects = []
   const ctx = {
     logger: { debug() {}, info() {}, warn() {} },
+    effect(cleanup) {
+      effects.push(cleanup)
+    },
     llm: {
       stream(request) {
         dispatched.push(request)
@@ -25,8 +29,7 @@ function harness(config = {}) {
       return this.llm
     },
     on(name, listener) {
-      assert.equal(name, 'llm/stream')
-      listeners.push(listener)
+      if (name === 'llm/stream') listeners.push(listener)
     },
   }
   apply(ctx, config)
@@ -106,18 +109,24 @@ const loopRequest = () =>
   assert.equal(dispatched.length, 0)
 }
 
-// 4. workbuddy is covered by default.
+// 4. workbuddy is NOT rewritten by default: the international gateway needs
+//    channel-identity headers, not prompt rewriting (handled at fetch layer).
 {
   const { listener, dispatched } = harness()
-  listener(freezeDeep({ provider: 'workbuddy', model: 'glm-5.3', system: SYSTEM, messages: [] }), () => 'downstream')
-  assert.equal(dispatched.length, 1)
+  let nextCalls = 0
+  listener(freezeDeep({ provider: 'workbuddy', model: 'glm-5.3', system: SYSTEM, messages: [] }), () => {
+    nextCalls += 1
+    return 'downstream'
+  })
+  assert.equal(nextCalls, 1)
+  assert.equal(dispatched.length, 0)
 }
 
-// 5. A provider list override is honored.
+// 5. A provider list override is honored (workbuddy can be opted in).
 {
   const { listener, dispatched } = harness({ providers: ['workbuddy'] })
-  listener(loopRequest(), () => 'downstream')
-  assert.equal(dispatched.length, 0)
+  listener(freezeDeep({ provider: 'workbuddy', model: 'glm-5.3', system: SYSTEM, messages: [] }), () => 'downstream')
+  assert.equal(dispatched.length, 1)
 }
 
 // 6. A request without a system prompt needs no rewrite.
@@ -132,11 +141,12 @@ const loopRequest = () =>
   apply(
     {
       logger: { info() {} },
+      effect() {},
       on() {
         throw new Error('must not register')
       },
     },
-    { enabled: false },
+    { enabled: false, wbIntl: { enabled: false } },
   )
 }
 

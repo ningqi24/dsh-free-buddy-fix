@@ -1,8 +1,8 @@
 {
-  "name": "dsh-tencent-buddy-fix",
-  "version": "0.2.0",
+  "name": "dsh-free-buddy-fix",
+  "version": "0.3.0",
   "private": true,
-  "description": "Keeps the buddy / workbuddy (Tencent) channels usable: moves the harness system prompt into the first user message so the vendor channel check (HTTP 400, code 11128) stops rejecting the request.",
+  "description": "Fix Tencent buddy/workbuddy channels in DSH: rewrites the domestic buddy prompt fingerprint and injects the WorkBuddy international channel-identity headers plus a leading system message.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -26,14 +26,24 @@
   },
   "license": "MIT",
   "scripts": {
-    "test": "node test/index.test.mjs"
+    "test": "node test/index.test.mjs && node test/wb-intl-guard.test.mjs"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ningqi24/dsh-tencent-buddy-fix.git"
+    "url": "git+https://github.com/ningqi24/dsh-free-buddy-fix.git"
   },
-  "homepage": "https://github.com/ningqi24/dsh-tencent-buddy-fix#readme",
+  "homepage": "https://github.com/ningqi24/dsh-free-buddy-fix#readme",
   "bugs": {
-    "url": "https://github.com/ningqi24/dsh-tencent-buddy-fix/issues"
-  }
+    "url": "https://github.com/ningqi24/dsh-free-buddy-fix/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "codebuddy",
+    "workbuddy",
+    "workbuddy-intl",
+    "11128",
+    "channel-verification"
+  ]
 }
