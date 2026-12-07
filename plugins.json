@@ -23,11 +23,11 @@
       "versions": [
         {
           "version": "0.3.0",
-          "publishTimestamp": 1796572405,
+          "publishTimestamp": 1796653559,
           "source": {
             "type": "git",
             "url": "https://github.com/ningqi24/dsh-free-buddy-fix",
-            "commit": "dba518fcfc8dea62aa4479ff10b7a484d35f89e3"
+            "commit": "df7b869cef95e8b8d23e24f117e368c6ecd58eba"
           },
           "engines": {
             "dsh": ">=0.2.1-rc.1"
