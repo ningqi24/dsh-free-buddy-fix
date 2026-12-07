@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Free buddy channel fix",
+    "zh": "免费 buddy 渠道修复"
+  },
+  "plugins": [
+    {
+      "name": "dsh-free-buddy-fix",
+      "title": {
+        "en": "Free buddy channel fix",
+        "zh": "免费 buddy 渠道修复"
+      },
+      "description": {
+        "en": "Fixes the Tencent buddy and workbuddy free channels in DSH: rewrites the domestic prompt fingerprint and injects the WorkBuddy international channel-identity headers plus a leading system message.",
+        "zh": "修复 DSH 里腾讯 buddy / workbuddy 免费渠道的 400（code 11128）：国内版改写提示词指纹，国际版补齐渠道身份请求头与首条 system。"
+      },
+      "homepage": "https://github.com/ningqi24/dsh-free-buddy-fix#readme",
+      "repository": {
+        "type": "git",
+        "url": "https://github.com/ningqi24/dsh-free-buddy-fix"
+      },
+      "versions": [
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1796572405,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/ningqi24/dsh-free-buddy-fix",
+            "commit": "dba518fcfc8dea62aa4479ff10b7a484d35f89e3"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.1"
+          }
+        }
+      ]
+    }
+  ]
+}

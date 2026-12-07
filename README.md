@@ -71,6 +71,26 @@ plugin_manager install_bundle  target: /root/workspace/dsh-free-buddy-fix
 
 装完在插件管理里能看到「免费 buddy 渠道修复」；**改完代码要重载插件或完全重启 DSH**。
 
+## 在 DSH 官方市场（插件 → 发现）里搜到
+
+DSH 内核自带的市场**默认没有任何索引源**（`indexes: []`），所以它开箱搜不到任何社区插件。
+本仓库根目录的 [`plugins.json`](./plugins.json) 就是一份符合官方 **format 1** 规范的索引，
+由 `npm run index` 从 `package.json` 与当前 git commit 自动生成。
+
+接入步骤：
+
+1. 打开 DSH → **插件** → **发现**（若没有该标签页，先在「实验性插件」里启用**自定义插件索引**）
+2. 添加索引源，粘贴这个 URL：
+
+```
+https://raw.githubusercontent.com/ningqi24/dsh-free-buddy-fix/main/plugins.json
+```
+
+3. 刷新后搜索 `dsh-free-buddy-fix`，即可一键安装
+
+> 索引里的 `commit` 是 40 位完整 SHA，指向一个真实提交，所以装的是可复现的那一版。
+> 发新版本时跑一次 `npm run index` 再提交，索引就会指向新 commit。
+
 ## 配置
 
 `cordis.patch.yml` 的 row config：

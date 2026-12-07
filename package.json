@@ -11,10 +11,13 @@
   },
   "files": [
     "index.js",
+    "lib",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "plugins.json",
+    "scripts/make-index.mjs"
   ],
   "dsh": {
     "bundle": {
@@ -26,7 +29,8 @@
   },
   "license": "MIT",
   "scripts": {
-    "test": "node test/index.test.mjs && node test/wb-intl-guard.test.mjs"
+    "test": "node test/index.test.mjs && node test/wb-intl-guard.test.mjs",
+    "index": "node scripts/make-index.mjs"
   },
   "repository": {
     "type": "git",
