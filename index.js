@@ -33,6 +33,7 @@
 
 import { appendFile } from 'node:fs/promises'
 import { applyWbIntlGuard, guardState, installedGuardFetch } from './lib/wb-intl-guard.js'
+import { mountNativePanel } from './lib/native-panel.js'
 
 /** Cordis plugin name used by Loader diagnostics. */
 export const name = 'free-buddy-fix'
@@ -281,7 +282,20 @@ export function apply(ctx, config) {
   }
 
   const providers = new Set(settings.providers)
-  let rebuilt = 0
+
+  // 面板与中间件共享的计数；`let` 变量外面包一层 getter，面板每次读到的都是最新值。
+  const counters = { rebuilt: 0, passthrough: 0, failed: 0 }
+  const statsView = {
+    get enabled() { return settings.enabled },
+    get intlEnabled() { return intlEnabled },
+    get providers() { return settings.providers },
+    get rebuilt() { return counters.rebuilt },
+    get passthrough() { return counters.passthrough },
+    get failed() { return counters.failed },
+    intlState: () => guardState(),
+  }
+  // 只在装有 dsh-go 桥接的主机上注册；没有 `ctx.dshGo` 时 inject 不激活。
+  ctx.inject(['dshGo'], scoped => mountNativePanel(scoped, statsView))
 
   ctx.on(
     'llm/stream',
@@ -293,16 +307,18 @@ export function apply(ctx, config) {
       try {
         result = rebuildRequest(options, settings)
       } catch (error) {
+        counters.failed += 1
         trace(`rewrite-failed ${String(options.provider)}/${String(options.model ?? '?')} ${error instanceof Error ? error.message : String(error)}`)
         return next()
       }
       if (result === null) {
+        counters.passthrough += 1
         trace(`passthrough ${String(options.provider)}/${String(options.model ?? '?')} no-system`)
         return next()
       }
-      rebuilt += 1
+      counters.rebuilt += 1
       trace(
-        `rebuilt ${String(options.provider)}/${String(options.model ?? '?')} #${rebuilt} systemChars=${result.systemLength} messages=${result.request.messages.length} system="${String(options.system ?? '').slice(0, 60)}"`,
+        `rebuilt ${String(options.provider)}/${String(options.model ?? '?')} #${counters.rebuilt} systemChars=${result.systemLength} messages=${result.request.messages.length} system="${String(options.system ?? '').slice(0, 60)}"`,
       )
       // The waterfall dispatches with the LlmRuntime as `this`; fall back to the
       // injected service when a caller dispatches without a receiver.
@@ -315,7 +331,7 @@ export function apply(ctx, config) {
       try {
         if (runtime === null || runtime === void 0) throw new Error('llm service unavailable')
         const stream = runtime.stream(result.request)
-        trace(`dispatched #${rebuilt} via ${runtime === this ? 'waterfall-this' : 'ctx.llm'}`)
+        trace(`dispatched #${counters.rebuilt} via ${runtime === this ? 'waterfall-this' : 'ctx.llm'}`)
         return stream
       } catch (error) {
         trace(`redispatch-failed ${error instanceof Error ? error.message : String(error)}`)

@@ -13,10 +13,16 @@ function harness(config = {}) {
   const listeners = []
   const dispatched = []
   const effects = []
+  const injected = []
   const ctx = {
     logger: { debug() {}, info() {}, warn() {} },
     effect(cleanup) {
       effects.push(cleanup)
+    },
+    inject(_services, fn) {
+      // The test harness has no dsh-go bridge; the panel is exercised in
+      // native-panel.test.mjs instead.
+      injected.push(fn)
     },
     llm: {
       stream(request) {

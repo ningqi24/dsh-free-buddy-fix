@@ -91,6 +91,20 @@ https://raw.githubusercontent.com/ningqi24/dsh-free-buddy-fix/main/plugins.json
 > 索引里的 `commit` 是 40 位完整 SHA，指向一个真实提交，所以装的是可复现的那一版。
 > 发新版本时跑一次 `npm run index` 再提交，索引就会指向新 commit。
 
+## dsh-go App 里的状态面板
+
+插件声明了 dsh-go 原生协议（`package.json` 的 `dshGo`），在装了 dsh-go 桥接的主机
+（手机本机引擎）上，App 里会出现一个「渠道修复状态」面板：
+
+- 入口：对话详情页的「插件」页签，或「全部功能」
+- 内容：国内版改写次数、原样放行数、改写失败数、国际版防护是否安装、
+  五件套补头次数、补 system 次数、国际版请求总数
+- 每秒刷新一次；关掉面板即停止定时器
+
+这在纯 Host 插件里是额外加的：插件本来只改请求，不需要界面。加上它以后
+市场不会再提示「没有声明 dsh-go 原生协议」，也方便确认修复是否真的在工作。
+没有 dsh-go 桥接的主机（远程主机、桌面端）不受影响，面板不会出现。
+
 ## 配置
 
 `cordis.patch.yml` 的 row config：
@@ -121,9 +135,10 @@ npm test   # 两套测试：llm/stream 改写 + 国际版 fetch 防护
 
 ## 兼容性与许可
 
-- 只依赖 Cordis 的 `llm/stream` 事件与 `globalThis.fetch`，不 import 任何
-  `@deepseek-ai/*` 包，不挑 dsh 版本；本机在 DSH `0.2.2-rc.1` +
+- 只依赖 Cordis 的 `llm/stream` 事件、`globalThis.fetch` 与可选的 `dshGo` 服务，
+  不 import 任何 `@deepseek-ai/*` 包，不挑 dsh 版本；本机在 DSH `0.2.2-rc.1` +
   `dsh-our-free-model` `2.1.0` 上实测。
+- dsh-go 原生清单用官方检查器校验：`node ~/.dsh/skills/dsh-go-plugin/kit/bin/check.mjs . --load`。
 - MIT。国际版 fetch 防护移植自
   [dsh-wb-intl-guard](https://github.com/Mryuanliu/dsh-wb-intl-guard)（MIT，作者 Mryuanliu），
   已合并进本插件并做职责分离。

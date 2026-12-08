@@ -1,6 +1,6 @@
 {
   "name": "dsh-free-buddy-fix",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Fix Tencent buddy/workbuddy channels in DSH: rewrites the domestic buddy prompt fingerprint and injects the WorkBuddy international channel-identity headers plus a leading system message.",
   "type": "module",
   "exports": {
@@ -27,7 +27,7 @@
   },
   "license": "MIT",
   "scripts": {
-    "test": "node test/index.test.mjs && node test/wb-intl-guard.test.mjs",
+    "test": "node test/index.test.mjs && node test/wb-intl-guard.test.mjs && node test/native-panel.test.mjs",
     "index": "node scripts/make-index.mjs"
   },
   "repository": {
@@ -47,5 +47,29 @@
     "workbuddy-intl",
     "11128",
     "channel-verification"
-  ]
+  ],
+  "dshGo": {
+    "v": 1,
+    "title": {
+      "zh": "免费 buddy 渠道修复",
+      "en": "Free buddy fix"
+    },
+    "icon": "wrench",
+    "contributes": {
+      "panels": [
+        {
+          "id": "status",
+          "title": {
+            "zh": "渠道修复状态",
+            "en": "Channel fix"
+          },
+          "icon": "wrench",
+          "placement": [
+            "session.tab",
+            "features"
+          ]
+        }
+      ]
+    }
+  }
 }
